@@ -1,0 +1,83 @@
+#define BLYNK_TEMPLATE_ID "TMPL3yJKDzVp5"
+#define BLYNK_TEMPLATE_NAME "SOCIAL INOVATION"
+#define BLYNK_AUTH_TOKEN "bjrP31DtqBJtt0VDw5hHAOdHj7_qP5x9"
+#define BLYNK_PRINT Serial
+#include <WiFi.h>
+#include <BlynkSimpleEsp32.h>
+
+char auth[] = BLYNK_AUTH_TOKEN;
+char ssid[] = "Tejas";       
+char pass[] = "12345678.";   
+
+#define IR_SENSOR_PIN  4       
+#define BUZZER_PIN     15      
+
+BlynkTimer timer;
+
+int buzzerEnabled = 0;        
+bool buzzerOn = false;
+unsigned long buzzerStartTime = 0;
+unsigned long lastTriggerTime = 0;
+
+int lastSensorState = LOW;  // Previous sensor state
+
+// Blynk virtual pin V1 for enabling/disabling buzzer
+BLYNK_WRITE(V1) {
+  buzzerEnabled = param.asInt();
+  Serial.print("Buzzer Enabled set to: ");
+  Serial.println(buzzerEnabled);
+}
+
+void notifyOnTheft() {
+  int irDetected = digitalRead(IR_SENSOR_PIN);
+  unsigned long now = millis();
+
+  // Debug: Print sensor state
+  Serial.print("IR Sensor State: ");
+  Serial.println(irDetected);
+
+  // Detect motion with rising edge and debounce (1 sec)
+  if (irDetected == HIGH && lastSensorState == LOW && buzzerEnabled == 1 && !buzzerOn) {
+    if (now - lastTriggerTime > 1000) {
+      buzzerOn = true;
+      buzzerStartTime = now;
+      lastTriggerTime = now;
+
+      digitalWrite(BUZZER_PIN, HIGH);
+      Serial.println("Buzzer ON - Motion detected!");
+
+      Blynk.logEvent("theft_alert");
+      Blynk.virtualWrite(V3, 1);  // Update buzzer status in Blynk
+      Serial.println("Blynk event sent");
+    }
+  }
+
+  lastSensorState = irDetected;  // Save state
+
+  // Turn off buzzer after 5 seconds
+  if (buzzerOn && (now - buzzerStartTime >= 5000)) {
+    buzzerOn = false;
+    digitalWrite(BUZZER_PIN, LOW);
+    Blynk.virtualWrite(V3, 0);  // Update buzzer status in Blynk
+    Serial.println("Buzzer OFF - 5 seconds elapsed");
+  }
+
+  // Optional: Update IR sensor status on Blynk (V2)
+  Blynk.virtualWrite(V2, irDetected);
+}
+
+void setup() {
+  pinMode(IR_SENSOR_PIN, INPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+  digitalWrite(BUZZER_PIN, LOW);
+
+  Serial.begin(115200);
+  Blynk.begin(auth, ssid, pass);
+
+  timer.setInterval(500L, notifyOnTheft);  // Call every 500ms
+}
+
+void loop() {
+  Blynk.run();
+  timer.run();
+}
